@@ -30,10 +30,10 @@ class Game:
         pygame.init()
         pygame.mixer.init()
 
-        # Use a logical portrait resolution with SCALED so Android notch cutouts
-        # never clip the bottom UI and software blitting stays fast at 45 FPS.
-        self.logical_w = 720
-        self.logical_h = 1280
+        # Use a 2x-friendly logical portrait resolution with SCALED so Android
+        # notch cutouts never clip UI and software blitting runs at locked FPS.
+        self.logical_w = 540
+        self.logical_h = 1080
         self.display = pygame.display.set_mode(
             (self.logical_w, self.logical_h),
             pygame.SCALED | pygame.FULLSCREEN
@@ -118,10 +118,7 @@ class Game:
         ).convert_alpha()
         self.life_step = life_sz + 8
 
-        # Reusable blade trail surface (allocated once instead of every frame!)
-        self.trail_surf = pygame.Surface(
-            (self.screen_width, self.screen_height), pygame.SRCALPHA
-        )
+        # Blade trails are drawn directly onto self.display (no full-screen SRCALPHA surface!)
 
         # State
         self.active_touches = {}
@@ -642,34 +639,30 @@ class Game:
         for ct in self.combo_texts:
             ct.draw(self.display)
 
-        # Only clear & blit reusable trail surface when actively drawing trails
+        # Draw tapered blade trails directly on display (avoids costly full-screen SRCALPHA blit!)
         if self.blade_paths:
-            has_trails = False
             for path in self.blade_paths.values():
                 num_points = len(path)
                 if num_points >= 2:
-                    if not has_trails:
-                        self.trail_surf.fill((0, 0, 0, 0))
-                        has_trails = True
+                    denom = float(num_points - 1)
                     for i in range(num_points - 1):
-                        p1 = (path[i][0], path[i][1])
-                        p2 = (path[i + 1][0], path[i + 1][1])
-                        progress = (i + 1) / (num_points - 1)
+                        p1 = (path[i][0] + offset_x, path[i][1] + offset_y)
+                        p2 = (path[i + 1][0] + offset_x, path[i + 1][1] + offset_y)
+                        progress = (i + 1) / denom
                         thickness = max(2, int((3 + (24 * progress)) * self.scale))
-                        alpha = int(30 + (225 * progress))
 
                         if self.blade_theme == 'water':
-                            color = (int(30 * (1.0 - progress)), int(150 + (100 * progress)), 255, alpha)
+                            outer = (int(20 + 40 * progress), int(120 + 135 * progress), 255)
                         elif self.blade_theme == 'poison':
-                            color = (int(50 + (100 * progress)), 255, int(50 * (1.0 - progress)), alpha)
+                            outer = (int(40 + 120 * progress), 255, int(40 + 60 * (1.0 - progress)))
                         else:
-                            color = (255, int(50 + (180 * progress)), int(30 * (1.0 - progress)), alpha)
+                            outer = (255, int(70 + 170 * progress), int(20 + 100 * progress))
 
-                        pygame.draw.line(self.trail_surf, color, p1, p2, thickness)
-                        pygame.draw.circle(self.trail_surf, color, p2, max(1, thickness // 2))
-
-            if has_trails:
-                self.display.blit(self.trail_surf, (offset_x, offset_y))
+                        pygame.draw.line(self.display, outer, p1, p2, thickness)
+                        if progress > 0.45:
+                            core_w = max(1, thickness // 2)
+                            pygame.draw.line(self.display, (255, 255, 235), p1, p2, core_w)
+                            pygame.draw.circle(self.display, outer, p2, max(1, thickness // 2))
 
         pygame.display.flip()
 
