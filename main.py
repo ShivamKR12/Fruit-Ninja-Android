@@ -1,13 +1,12 @@
 # main.py
 
 """
-IMPROVEMENTS TO BE MADE: 
-
-1. [FIXED] No way to quit an ongoing match. 
-2. [FIXED] Seperate highscores for different modes ?
-3. [FIXED] Stop playing sounds such as explosion, etc after the game is over ?
-4. [FIXED] A way to clear/reset the highscore ?
-5. [FIXED] A proper settings menu/screen to move/have these functionalities, alongside already existing ones such as the volume slider, etc.
+Classic Fruit Ninja for Android (pygame-ce):
+- Classic mode: 3 lives (missed fruit = -1 life, bomb = instant Game Over)
+- Arcade mode: 60s countdown (bombs = -10 pts, no lives lost)
+- Zen mode: 90s countdown (no bombs, no lives lost)
+- True delta-time parabolic gravity & smooth progressive speed-up
+- Full Android lifecycle, pause/resume, audio focus & ducking support
 """
 
 import json
@@ -21,6 +20,7 @@ from settings import (
 )
 from ui import Button, Slider, ComboText
 from entities import Fruit, Particle
+from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
 
 
 class Game:
@@ -30,8 +30,6 @@ class Game:
         pygame.init()
         pygame.mixer.init()
 
-        # Use a 2x-friendly logical portrait resolution with SCALED so Android
-        # notch cutouts never clip UI and software blitting runs at locked FPS.
         self.logical_w = 540
         self.logical_h = 1080
         self.display = pygame.display.set_mode(
@@ -45,13 +43,11 @@ class Game:
         print(f"[INIT] pygame={pygame.version.ver} SDL={pygame.get_sdl_version()} "
               f"logical={self.screen_width}x{self.screen_height}")
 
-        # Pre-load & convert background once
         raw_bg = pygame.image.load(resource_path('background.jpg')).convert()
         self.background = pygame.transform.smoothscale(
             raw_bg, (self.screen_width, self.screen_height)
         ).convert()
 
-        # Pre-load, scale & convert logo once
         raw_logo = pygame.image.load(resource_path('FruitNinja.png')).convert_alpha()
         target_logo_w = int(self.screen_width * 0.80)
         logo_ratio = target_logo_w / raw_logo.get_width()
@@ -82,7 +78,7 @@ class Game:
         self.snd_combo = pygame.mixer.Sound(resource_path("Sounds/combo-1.wav"))
         self.snd_highscore = pygame.mixer.Sound(resource_path("Sounds/New-best-score.wav"))
         self.snd_swipe = pygame.mixer.Sound(resource_path("Sounds/Sword-swipe-1.wav"))
-        self.swipe_cooldown = 0
+        self.swipe_cooldown = 0.0
 
         self.slice_sounds = {
             'melon': pygame.mixer.Sound(resource_path("Sounds/Impact-Watermelon.wav")),
@@ -91,8 +87,8 @@ class Game:
             'guava': pygame.mixer.Sound(resource_path("Sounds/Visceral-impact-1.wav"))
         }
 
-        # Pre-load and scale all fruit & bomb sprites once with convert_alpha()
-        self.fruit_size = max(72, int(self.screen_width * 0.13))
+        # Pre-load and scale all fruit & bomb sprites once
+        self.fruit_size = max(72, int(self.screen_width * 0.135))
         self.fruit_sprites = {}
         for name in FRUIT_NAMES:
             whole_raw = pygame.image.load(resource_path(f"{name}.png")).convert_alpha()
@@ -106,8 +102,7 @@ class Game:
             ).convert_alpha()
             self.fruit_sprites[name] = (whole, sliced)
 
-        # Life icons
-        life_sz = max(28, int(self.screen_width * 0.05))
+        life_sz = max(28, int(self.screen_width * 0.052))
         self.white_life_img = pygame.transform.smoothscale(
             pygame.image.load(resource_path('white_lives.png')).convert_alpha(),
             (life_sz, life_sz)
@@ -118,17 +113,20 @@ class Game:
         ).convert_alpha()
         self.life_step = life_sz + 8
 
-        # Blade trails are drawn directly onto self.display (no full-screen SRCALPHA surface!)
-
         # State
         self.active_touches = {}
+        self.ignored_fingers = set()
         self.player_lives = 3
         self.score = 0
         self.highscores = self.load_highscores()
         self.is_new_highscore = False
 
         self.game_mode = 'classic'
-        self.time_left = 0
+        self.time_left = 0.0
+        self.elapsed_time = 0.0
+        self.wave_timer = 0.6
+        self.bomb_gameover_timer = 0.0
+        self.miss_flash = 0.0
         self.blade_theme = 'default'
 
         self.game_over = False
@@ -141,14 +139,10 @@ class Game:
         self.particles = []
         self.combo_texts = []
         self.touch_combo_counts = {}
+        self.fruits = []
+        self.fruit_pool_names = [n for n in FRUIT_NAMES if n != 'bomb']
 
-        self.fruit_names = list(FRUIT_NAMES)
-        self.fruits = [
-            Fruit(name, self.screen_width, self.screen_height, self.fruit_sprites, self.fruit_size)
-            for name in self.fruit_names
-        ]
-
-        # Score surface cache
+        # Score/time surface cache
         self._cached_score_val = None
         self._cached_score_surf = None
         self._cached_time_val = None
@@ -160,12 +154,10 @@ class Game:
         btn_font = int(w * 0.058)
         small_font = int(w * 0.044)
 
-        # Main Menu Buttons (clearly below header text at 0.36 * h)
         self.play_btn = Button("PLAY", btn_font, w / 2, h * 0.50, btn_w, btn_h, self.font_file)
         self.settings_btn = Button("SETTINGS", int(btn_font * 0.85), w / 2, h * 0.63, btn_w, btn_h, self.font_file)
         self.quit_btn = Button("QUIT", btn_font, w / 2, h * 0.76, btn_w, btn_h, self.font_file)
 
-        # Settings Menu Elements (clear gap below "Settings" header at 0.36 * h)
         slider_w = int(w * 0.64)
         self.volume_slider = Slider(
             int(w / 2 - slider_w / 2), int(h * 0.52),
@@ -174,27 +166,42 @@ class Game:
         self.reset_scores_btn = Button(
             "RESET SCORES", small_font, w / 2, h * 0.67, int(w * 0.54), int(h * 0.065), self.font_file
         )
-        self.sync_volume()
 
-        # Mode Selection Sub-Menu Buttons
         self.classic_btn = Button("CLASSIC", btn_font, w / 2, h * 0.49, btn_w, btn_h, self.font_file)
         self.arcade_btn = Button("ARCADE", btn_font, w / 2, h * 0.61, btn_w, btn_h, self.font_file)
         self.zen_btn = Button("ZEN", btn_font, w / 2, h * 0.73, btn_w, btn_h, self.font_file)
-        self.back_btn = Button("BACK", small_font, w / 2, h * 0.87, int(w * 0.36), int(h * 0.058), self.font_file)
+        self.back_btn = Button("BACK", small_font, w / 2, h * 0.86, int(w * 0.36), int(h * 0.058), self.font_file)
 
-        # Game Over Screen Button
         self.continue_btn = Button("CONTINUE", btn_font, w / 2, h * 0.74, int(w * 0.54), btn_h, self.font_file)
 
-        # In-Game Quit Button (safe margin from bottom edge)
+        # In-game QUIT button placed cleanly above Android's bottom gesture zone
         self.quit_match_btn = Button(
-            "QUIT", small_font, int(w * 0.16), int(h * 0.91),
+            "QUIT", small_font, int(w * 0.16), int(h * 0.865),
             int(w * 0.22), int(h * 0.055), self.font_file
         )
 
-        self.shake_duration = 0
+        self.shake_duration = 0.0
         self.shake_intensity = 0
         self._perf_last = time.monotonic()
         self._perf_frames = 0
+
+        # Android lifecycle & audio focus manager
+        self.lifecycle = LifecycleManager(
+            has_audio=True,
+            on_pause=self._on_lifecycle_pause,
+            on_resume=self._on_lifecycle_resume,
+            on_volume_scale=lambda _s: self.sync_volume(),
+        )
+        self.sync_volume()
+
+    def _on_lifecycle_pause(self):
+        self.active_touches.clear()
+        self.ignored_fingers.clear()
+        self.save_highscores()
+
+    def _on_lifecycle_resume(self):
+        self.sync_volume()
+        self.clock.tick()
 
     def get_font(self, size):
         size = int(size)
@@ -206,6 +213,13 @@ class Game:
 
     def _to_logical(self, norm_x, norm_y):
         return int(norm_x * self.screen_width), int(norm_y * self.screen_height)
+
+    def _current_difficulty(self):
+        """
+        Smooth, classic progressive speed-up starting at 1.0 in every mode.
+        Reaches ~1.25 after ~30-45s or ~60 points, caps gently at 1.50.
+        """
+        return min(1.50, 1.0 + (self.elapsed_time / 135.0) + (self.score / 260.0))
 
     def load_highscores(self):
         scores = {"classic": 0, "arcade": 0, "zen": 0}
@@ -231,7 +245,8 @@ class Game:
             pass
 
     def sync_volume(self):
-        v = self.volume_slider.val
+        duck = self.lifecycle.volume_scale if hasattr(self, 'lifecycle') else 1.0
+        v = max(0.0, min(1.0, self.volume_slider.val * duck))
         self.snd_start.set_volume(v)
         self.snd_over.set_volume(v)
         self.snd_click.set_volume(v)
@@ -257,9 +272,9 @@ class Game:
         start_x = self.screen_width - (self.life_step * 3) - 20
         y_pos = int(self.screen_height * 0.028)
 
-        for i in range(self.player_lives):
+        for i in range(max(0, self.player_lives)):
             self.display.blit(self.white_life_img, (start_x + self.life_step * i, y_pos))
-        for i in range(3 - self.player_lives):
+        for i in range(max(0, 3 - self.player_lives)):
             x_pos = start_x + self.life_step * (2 - i)
             self.display.blit(self.red_life_img, (x_pos, y_pos))
 
@@ -270,49 +285,55 @@ class Game:
         self.in_menu = False
         self.reset_game()
 
+    def _draw_menu_frame(self):
+        self.display.blit(self.background, (0, 0))
+        self.display.blit(self.raw_logo, self.logo_rect)
+        header_size = int(self.screen_width * 0.068)
+        header_y = self.screen_height * 0.36
+
+        if self.in_mode_select:
+            best_text = "Select a Mode"
+        elif self.in_settings:
+            best_text = "Settings"
+        else:
+            best = max(self.highscores.values()) if self.highscores else 0
+            best_text = f"Highest Score: {best}"
+
+        self.draw_text(best_text, header_size, self.screen_width / 2, header_y, color=GOLD)
+
+        if self.in_mode_select:
+            self.classic_btn.draw(self.display)
+            self.arcade_btn.draw(self.display)
+            self.zen_btn.draw(self.display)
+            self.back_btn.draw(self.display)
+        elif self.in_settings:
+            self.volume_slider.draw(self.display, self.font)
+            self.reset_scores_btn.draw(self.display)
+            self.back_btn.draw(self.display)
+        else:
+            self.play_btn.draw(self.display)
+            self.settings_btn.draw(self.display)
+            self.quit_btn.draw(self.display)
+
     def show_menu_screen(self):
         waiting = True
         self.in_mode_select = False
         self.in_settings = False
-        header_size = int(self.screen_width * 0.068)
-        header_y = self.screen_height * 0.36
 
         while waiting and self.running:
+            res = self.lifecycle.wait_if_paused(self.display, self.clock, redraw_fn=self._draw_menu_frame)
+            if res == 'quit':
+                self.running = False
+                return
+
             self.clock.tick(FPS)
-
-            self.display.blit(self.background, (0, 0))
-            self.display.blit(self.raw_logo, self.logo_rect)
-
-            if self.in_mode_select:
-                best_text = "Select a Mode"
-            elif self.in_settings:
-                best_text = "Settings"
-            else:
-                best = max(self.highscores.values()) if self.highscores else 0
-                best_text = f"Highest Score: {best}"
-
-            self.draw_text(best_text, header_size, self.screen_width / 2, header_y, color=GOLD)
-
-            if self.in_mode_select:
-                self.classic_btn.draw(self.display)
-                self.arcade_btn.draw(self.display)
-                self.zen_btn.draw(self.display)
-                self.back_btn.draw(self.display)
-            elif self.in_settings:
-                self.volume_slider.draw(self.display, self.font)
-                self.reset_scores_btn.draw(self.display)
-                self.back_btn.draw(self.display)
-            else:
-                self.play_btn.draw(self.display)
-                self.settings_btn.draw(self.display)
-                self.quit_btn.draw(self.display)
-
+            self._draw_menu_frame()
             pygame.display.flip()
 
             for event in pygame.event.get():
-                if event.type == pygame.QUIT or (
-                    event.type == pygame.KEYDOWN and event.key == pygame.K_AC_BACK
-                ):
+                if self.lifecycle.handle_event(event):
+                    continue
+                if event.type == pygame.QUIT or is_back_event(event):
                     if self.in_mode_select:
                         self.in_mode_select = False
                     elif self.in_settings:
@@ -322,6 +343,8 @@ class Game:
                         waiting = False
 
                 elif event.type == pygame.FINGERDOWN:
+                    if is_edge_touch(event, bottom_margin=0.06, top_margin=0.03):
+                        continue
                     px, py = self._to_logical(event.x, event.y)
 
                     if self.in_settings:
@@ -386,31 +409,38 @@ class Game:
         main_sz = int(w * 0.068)
         sub_sz = int(w * 0.058)
 
-        waiting = True
-        while waiting and self.running:
-            self.clock.tick(FPS)
-
+        def draw_results():
             self.display.blit(self.background, (0, 0))
             self.draw_text("GAME OVER", title_sz, w / 2, h * 0.20, color=RED)
-
             if self.is_new_highscore:
                 self.draw_text("NEW HIGH SCORE!", main_sz, w / 2, h * 0.40, color=GOLD)
                 self.draw_text(f"Score : {self.score}", sub_sz, w / 2, h * 0.52, color=WHITE)
             else:
                 self.draw_text(f"Your Score : {self.score}", main_sz, w / 2, h * 0.42, color=WHITE)
                 self.draw_text(f"Best Score : {current_highscore}", sub_sz, w / 2, h * 0.54, color=GOLD)
-
             self.continue_btn.draw(self.display)
+
+        waiting = True
+        while waiting and self.running:
+            res = self.lifecycle.wait_if_paused(self.display, self.clock, redraw_fn=draw_results)
+            if res == 'quit':
+                self.running = False
+                return
+
+            self.clock.tick(FPS)
+            draw_results()
             pygame.display.flip()
 
             for event in pygame.event.get():
-                if event.type == pygame.QUIT or (
-                    event.type == pygame.KEYDOWN and event.key == pygame.K_AC_BACK
-                ):
-                    self.running = False
+                if self.lifecycle.handle_event(event):
+                    continue
+                if event.type == pygame.QUIT or is_back_event(event):
+                    self.in_menu = True
                     waiting = False
 
-                if event.type == pygame.FINGERUP:
+                elif event.type == pygame.FINGERUP:
+                    if is_edge_touch(event, bottom_margin=0.06, top_margin=0.03):
+                        continue
                     px, py = self._to_logical(event.x, event.y)
                     if self.continue_btn.is_clicked(px, py):
                         self.snd_click.play()
@@ -420,30 +450,33 @@ class Game:
     def reset_game(self):
         self.game_over = False
         self.score = 0
+        self.elapsed_time = 0.0
+        self.wave_timer = 0.45
+        self.bomb_gameover_timer = 0.0
+        self.miss_flash = 0.0
         self._cached_score_val = None
         self._cached_time_val = None
         self.active_touches.clear()
+        self.ignored_fingers.clear()
         self.particles.clear()
         self.blade_paths.clear()
         self.combo_texts.clear()
         self.touch_combo_counts.clear()
-        self.shake_duration = 0
+        self.fruits.clear()
+        self.shake_duration = 0.0
         self.shake_intensity = 0
         self._perf_last = time.monotonic()
         self._perf_frames = 0
 
         if self.game_mode == 'classic':
             self.player_lives = 3
-            self.time_left = 0
-            self.fruit_names = list(FRUIT_NAMES)
+            self.time_left = 0.0
         elif self.game_mode == 'arcade':
             self.player_lives = 3
-            self.time_left = 60 * FPS
-            self.fruit_names = list(FRUIT_NAMES)
+            self.time_left = 60.0
         elif self.game_mode == 'zen':
             self.player_lives = 3
-            self.time_left = 90 * FPS
-            self.fruit_names = [name for name in FRUIT_NAMES if name != 'bomb']
+            self.time_left = 90.0
 
         best = self.highscores.get(self.game_mode, 0)
         if best >= 300:
@@ -453,14 +486,53 @@ class Game:
         else:
             self.blade_theme = 'default'
 
-        self.fruits = [
-            Fruit(name, self.screen_width, self.screen_height, self.fruit_sprites, self.fruit_size)
-            for name in self.fruit_names
-        ]
-        for fruit in self.fruits:
-            fruit.reset(self.score)
+        # Reset clock so initial wave dt starts cleanly at 0
+        self.clock.tick()
+        self._spawn_wave(initial=True)
+
+    def _spawn_wave(self, initial=False):
+        """
+        Launch a calm, classic Fruit Ninja wave whose size & bomb odds ramp
+        smoothly with elapsed time and score.
+        """
+        diff = self._current_difficulty()
+        if initial:
+            wave_size = 2
+            allow_bomb = False
+        else:
+            min_n = 1 if diff < 1.2 else 2
+            max_n = min(5, 2 + int((diff - 1.0) * 6.0) + (1 if self.score >= 30 else 0))
+            wave_size = random.randint(min_n, max_n)
+            allow_bomb = (self.game_mode != 'zen')
+
+        # Classic bomb chance: ~10% early, rising gently to ~17% max
+        bomb_chance = 0.10 + min(0.07, (diff - 1.0) * 0.14) if allow_bomb else 0.0
+        active_bombs = sum(1 for f in self.fruits if f.name == 'bomb' and f.throw and not f.hit)
+
+        for i in range(wave_size):
+            if allow_bomb and active_bombs < 2 and random.random() < bomb_chance:
+                name = 'bomb'
+                active_bombs += 1
+            else:
+                name = random.choice(self.fruit_pool_names)
+
+            fruit = Fruit(
+                name, self.screen_width, self.screen_height, self.fruit_sprites, self.fruit_size
+            )
+            if i == 0:
+                fruit.reset(difficulty=diff, launch_now=True)
+            else:
+                # Slight stagger within each wave so fruits fan out naturally
+                fruit.reset(difficulty=diff, launch_now=False, delay_range=(0.12 * i, 0.28 * i + 0.10))
+            self.fruits.append(fruit)
+
+        # Time until next wave starts calm (~2.4s) and tightens gently (~1.45s)
+        base_gap = max(1.40, 2.45 - (diff - 1.0) * 2.0)
+        self.wave_timer = random.uniform(base_gap * 0.85, base_gap * 1.15)
 
     def process_slice_input(self, pixel_x, pixel_y, finger_id):
+        if self.bomb_gameover_timer > 0.0:
+            return
         if finger_id not in self.touch_combo_counts:
             self.touch_combo_counts[finger_id] = 0
 
@@ -475,16 +547,16 @@ class Game:
                         self.particles.append(Particle(p_x, p_y, color, scale=self.scale))
 
                 if fruit.name == 'bomb':
-                    self.shake_duration = 14
-                    self.shake_intensity = max(8, int(20 * self.scale))
+                    self.shake_duration = 0.35
+                    self.shake_intensity = max(10, int(22 * self.scale))
                     self.snd_explode.play()
 
                     if self.game_mode == 'arcade':
                         self.score = max(0, self.score - 10)
                     elif self.game_mode == 'classic':
-                        self.player_lives -= 1
-                        if self.player_lives <= 0:
-                            self.game_over = True
+                        # Classic rule: slicing a bomb ends the round cleanly after explosion beat
+                        self.bomb_gameover_timer = 0.55
+                        return
                 else:
                     self.touch_combo_counts[finger_id] += 1
                     self.score += 1
@@ -494,9 +566,9 @@ class Game:
 
     def handle_events(self):
         for event in pygame.event.get():
-            if event.type == pygame.QUIT or (
-                event.type == pygame.KEYDOWN and event.key == pygame.K_AC_BACK
-            ):
+            if self.lifecycle.handle_event(event):
+                continue
+            if event.type == pygame.QUIT or is_back_event(event):
                 self.in_menu = True
                 self.snd_click.play()
 
@@ -508,26 +580,35 @@ class Game:
                     self.in_menu = True
                     return
 
+                if is_edge_touch(event, bottom_margin=0.07, top_margin=0.03):
+                    self.ignored_fingers.add(event.finger_id)
+                    continue
+
                 self.active_touches[event.finger_id] = (px, py)
                 self.touch_combo_counts[event.finger_id] = 0
                 self.process_slice_input(px, py, event.finger_id)
-                self.blade_paths[event.finger_id] = [[px, py, 9]]
+                self.blade_paths[event.finger_id] = [[px, py, 0.16]]
 
-                if self.swipe_cooldown == 0:
+                if self.swipe_cooldown <= 0.0:
                     self.snd_swipe.play()
-                    self.swipe_cooldown = 8
+                    self.swipe_cooldown = 0.14
 
             elif event.type == pygame.FINGERMOTION:
+                if event.finger_id in self.ignored_fingers:
+                    continue
                 px, py = self._to_logical(event.x, event.y)
                 self.active_touches[event.finger_id] = (px, py)
                 self.process_slice_input(px, py, event.finger_id)
                 path = self.blade_paths.get(event.finger_id)
                 if path is not None:
-                    path.append([px, py, 9])
+                    path.append([px, py, 0.16])
                     if len(path) > 12:
                         del path[0]
 
             elif event.type == pygame.FINGERUP:
+                if event.finger_id in self.ignored_fingers:
+                    self.ignored_fingers.discard(event.finger_id)
+                    continue
                 if event.finger_id in self.touch_combo_counts:
                     final_combo_count = self.touch_combo_counts.pop(event.finger_id)
                     if final_combo_count >= 3:
@@ -544,35 +625,57 @@ class Game:
 
                 self.active_touches.pop(event.finger_id, None)
 
-    def update(self):
-        if self.game_mode in ('arcade', 'zen'):
-            self.time_left -= 1
-            if self.time_left <= 0:
+    def update(self, dt):
+        # Finish classic bomb explosion beat before switching to Game Over screen
+        if self.bomb_gameover_timer > 0.0:
+            self.bomb_gameover_timer -= dt
+            if self.bomb_gameover_timer <= 0.0:
                 self.game_over = True
+                return
 
-        target_fruit_count = min(15, 5 + (self.score // 10))
-        while len(self.fruits) < target_fruit_count:
-            new_name = random.choice(self.fruit_names)
-            new_fruit = Fruit(
-                new_name, self.screen_width, self.screen_height, self.fruit_sprites, self.fruit_size
-            )
-            new_fruit.reset(self.score)
-            self.fruits.append(new_fruit)
+        self.elapsed_time += dt
 
+        if self.game_mode in ('arcade', 'zen'):
+            self.time_left -= dt
+            if self.time_left <= 0.0:
+                self.time_left = 0.0
+                self.game_over = True
+                return
+
+        # Spawn waves smoothly on a real-time timer
+        if self.bomb_gameover_timer <= 0.0:
+            self.wave_timer -= dt
+            active_count = sum(1 for f in self.fruits if f.throw or f.wait_time > 0.0)
+            if self.wave_timer <= 0.0 or active_count == 0:
+                self._spawn_wave(initial=False)
+
+        diff = self._current_difficulty()
+        alive_fruits = []
         for fruit in self.fruits:
-            fruit.update(self.score)
+            missed = fruit.update(dt, difficulty=diff)
+            if missed and self.game_mode == 'classic' and fruit.name != 'bomb' and self.bomb_gameover_timer <= 0.0:
+                self.player_lives -= 1
+                self.miss_flash = 0.25
+                if self.player_lives <= 0:
+                    self.player_lives = 0
+                    self.game_over = True
+            if fruit.throw or fruit.wait_time > 0.0:
+                alive_fruits.append(fruit)
+        self.fruits = alive_fruits
 
-        if self.shake_duration > 0:
-            self.shake_duration -= 1
-        if self.swipe_cooldown > 0:
-            self.swipe_cooldown -= 1
+        if self.shake_duration > 0.0:
+            self.shake_duration = max(0.0, self.shake_duration - dt)
+        if self.swipe_cooldown > 0.0:
+            self.swipe_cooldown = max(0.0, self.swipe_cooldown - dt)
+        if self.miss_flash > 0.0:
+            self.miss_flash = max(0.0, self.miss_flash - dt)
 
         for finger_id in list(self.blade_paths.keys()):
             path = self.blade_paths[finger_id]
             kept = []
             for pt in path:
-                pt[2] -= 1
-                if pt[2] > 0:
+                pt[2] -= dt
+                if pt[2] > 0.0:
                     kept.append(pt)
             if kept:
                 self.blade_paths[finger_id] = kept
@@ -584,7 +687,7 @@ class Game:
         if self.particles:
             alive_p = []
             for p in self.particles:
-                p.update()
+                p.update(dt)
                 if p.life > 0:
                     alive_p.append(p)
             self.particles = alive_p
@@ -597,27 +700,29 @@ class Game:
                     alive_c.append(ct)
             self.combo_texts = alive_c
 
-    def render(self):
+    def _draw_game_frame(self):
         offset_x = 0
         offset_y = 0
-        if self.shake_duration > 0:
+        if self.shake_duration > 0.0:
             offset_x = random.randint(-self.shake_intensity, self.shake_intensity)
             offset_y = random.randint(-self.shake_intensity, self.shake_intensity)
 
         self.display.blit(self.background, (offset_x, offset_y))
 
-        # Cached score surface
         if self.score != self._cached_score_val:
             self._cached_score_val = self.score
             self._cached_score_surf = self.score_font.render(
                 f'Score : {self.score}', True, WHITE
             ).convert_alpha()
-        self.display.blit(self._cached_score_surf, (int(self.screen_width * 0.038), int(self.screen_height * 0.022)))
+        self.display.blit(
+            self._cached_score_surf,
+            (int(self.screen_width * 0.038), int(self.screen_height * 0.022))
+        )
 
         if self.game_mode == 'classic':
             self.draw_lives()
         elif self.game_mode in ('arcade', 'zen'):
-            time_sec = max(0, self.time_left // FPS)
+            time_sec = max(0, int(self.time_left + 0.999))
             if time_sec != self._cached_time_val:
                 self._cached_time_val = time_sec
                 self._cached_time_surf = self.score_font.render(
@@ -639,7 +744,6 @@ class Game:
         for ct in self.combo_texts:
             ct.draw(self.display)
 
-        # Draw tapered blade trails directly on display (avoids costly full-screen SRCALPHA blit!)
         if self.blade_paths:
             for path in self.blade_paths.values():
                 num_points = len(path)
@@ -664,14 +768,21 @@ class Game:
                             pygame.draw.line(self.display, (255, 255, 235), p1, p2, core_w)
                             pygame.draw.circle(self.display, outer, p2, max(1, thickness // 2))
 
+        if self.miss_flash > 0.0:
+            flash_surf = pygame.Surface((self.screen_width, self.screen_height), pygame.SRCALPHA, 32)
+            flash_surf.fill((220, 40, 40, int(90 * (self.miss_flash / 0.25))))
+            self.display.blit(flash_surf, (0, 0))
+
+    def render(self):
+        self._draw_game_frame()
         pygame.display.flip()
 
-        # Lightweight FPS telemetry every 2 seconds
         self._perf_frames += 1
         now = time.monotonic()
         if now - self._perf_last >= 2.0:
             fps = self._perf_frames / (now - self._perf_last)
-            print(f"[PERF] fps={fps:.1f} fruits={len(self.fruits)} particles={len(self.particles)}")
+            print(f"[PERF] fps={fps:.1f} mode={self.game_mode} diff={self._current_difficulty():.2f} "
+                  f"fruits={len(self.fruits)} particles={len(self.particles)}")
             self._perf_last = now
             self._perf_frames = 0
 
@@ -682,11 +793,17 @@ class Game:
             elif self.game_over:
                 self.show_results_screen()
             else:
+                res = self.lifecycle.wait_if_paused(self.display, self.clock, redraw_fn=self._draw_game_frame)
+                if res == 'quit':
+                    self.running = False
+                    break
+                dt = min(0.05, self.clock.tick(FPS) / 1000.0)
                 self.handle_events()
-                self.update()
-                self.render()
-                self.clock.tick(FPS)
+                if not self.in_menu and not self.lifecycle.paused:
+                    self.update(dt)
+                    self.render()
 
+        self.lifecycle.shutdown()
         pygame.quit()
         sys.exit()
 
