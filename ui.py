@@ -47,6 +47,17 @@ class Button:
 
         pygame.draw.rect(surface, self.bottom_color, self.bottom_rect, border_radius=12)
         pygame.draw.rect(surface, self.top_color, self.top_rect, border_radius=12)
+        # Warm bamboo/gold top gloss sheen
+        sheen = pygame.Rect(
+            self.top_rect.left + 8, self.top_rect.top + 5,
+            max(1, self.top_rect.width - 16), max(4, self.top_rect.height // 3)
+        )
+        hi = (
+            min(255, self.top_color.r + 32),
+            min(255, self.top_color.g + 28),
+            min(255, self.top_color.b + 18),
+        )
+        pygame.draw.rect(surface, hi, sheen, border_radius=8)
         pygame.draw.rect(surface, WHITE, self.top_rect, width=3, border_radius=12)
         surface.blit(self.text_surface, self.text_rect)
 

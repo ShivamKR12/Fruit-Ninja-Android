@@ -78,6 +78,12 @@ class Game:
         self.snd_combo = pygame.mixer.Sound(resource_path("Sounds/combo-1.wav"))
         self.snd_highscore = pygame.mixer.Sound(resource_path("Sounds/New-best-score.wav"))
         self.snd_swipe = pygame.mixer.Sound(resource_path("Sounds/Sword-swipe-1.wav"))
+        self.snd_bgm = None
+        try:
+            self.snd_bgm = pygame.mixer.Sound(resource_path("Sounds/bgm.ogg"))
+            self.snd_bgm.play(-1)
+        except Exception:
+            pass
         self.swipe_cooldown = 0.0
 
         self.slice_sounds = {
@@ -268,6 +274,8 @@ class Game:
         self.snd_combo.set_volume(v)
         self.snd_highscore.set_volume(v)
         self.snd_swipe.set_volume(v)
+        if getattr(self, 'snd_bgm', None) is not None:
+            self.snd_bgm.set_volume(v * 0.24)
         for snd in self.slice_sounds.values():
             snd.set_volume(v)
 
