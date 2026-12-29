@@ -20,7 +20,7 @@ from settings import (
 )
 from ui import Button, Slider, ComboText
 from entities import Fruit, Particle
-from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
+from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch, open_url
 
 
 class Game:
@@ -157,6 +157,20 @@ class Game:
         self.play_btn = Button("PLAY", btn_font, w / 2, h * 0.50, btn_w, btn_h, self.font_file)
         self.settings_btn = Button("SETTINGS", int(btn_font * 0.85), w / 2, h * 0.63, btn_w, btn_h, self.font_file)
         self.quit_btn = Button("QUIT", btn_font, w / 2, h * 0.76, btn_w, btn_h, self.font_file)
+
+        # Gold-trimmed dojo itch.io & GitHub medallions below QUIT (above Android gesture bar)
+        self._social_icons = {}
+        self._social_rects = {}
+        _icon_sz = max(56, int(w * 0.13))
+        _base = os.path.dirname(os.path.abspath(__file__))
+        for _k, _ox in (('itch', -int(w * 0.14)), ('github', int(w * 0.14))):
+            try:
+                _s = pygame.image.load(os.path.join(_base, 'social', f'{_k}.png')).convert_alpha()
+                _s = pygame.transform.smoothscale(_s, (_icon_sz, _icon_sz))
+                self._social_icons[_k] = _s
+                self._social_rects[_k] = _s.get_rect(center=(int(w / 2) + _ox, int(h * 0.86)))
+            except Exception:
+                pass
 
         slider_w = int(w * 0.64)
         self.volume_slider = Slider(
@@ -314,6 +328,8 @@ class Game:
             self.play_btn.draw(self.display)
             self.settings_btn.draw(self.display)
             self.quit_btn.draw(self.display)
+            for _k, _surf in self._social_icons.items():
+                self.display.blit(_surf, self._social_rects[_k])
 
     def show_menu_screen(self):
         waiting = True
@@ -381,6 +397,12 @@ class Game:
                             self.snd_click.play()
                             self.running = False
                             waiting = False
+                        elif self._social_rects.get('itch') and self._social_rects['itch'].inflate(16, 16).collidepoint(px, py):
+                            self.snd_click.play()
+                            open_url('https://shivamkr12.itch.io/')
+                        elif self._social_rects.get('github') and self._social_rects['github'].inflate(16, 16).collidepoint(px, py):
+                            self.snd_click.play()
+                            open_url('https://github.com/ShivamKR12/Fruit-Ninja-Android')
 
                 elif event.type == pygame.FINGERMOTION:
                     if self.in_settings:
