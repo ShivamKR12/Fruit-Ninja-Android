@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Fruit Ninja</h1>
-<p align="center"><b>Slice Fast. Avoid Bombs.</b></p>
+<p align="center"><b>Slice Fast. Chain Combos. Dodge Bombs.</b></p>
 
 <p align="center">
   <a href="https://shivamkr12.itch.io/fruit-ninja"><img src="https://img.shields.io/badge/Download_on-itch.io-FA5C5C?style=for-the-badge&logo=itchdotio&logoColor=white" alt="itch.io"/></a>
@@ -12,10 +12,14 @@
   <img src="https://img.shields.io/badge/Built_with-pygame--ce_2.5.7-4B8BBE?style=for-the-badge&logo=python&logoColor=white" alt="pygame-ce"/>
 </p>
 
+**Available Platforms:** Android & Desktop (Windows / Linux / macOS)
+
+> **Unsigned Desktop Build Notice:** Desktop builds are unsigned — Windows/macOS/Linux may show an unrecognized-app warning. Choose **More info → Run anyway** (or Allow), or inspect the source code on GitHub.
+
 ## Gameplay Preview
 
 <p align="center">
-  <img src="store_assets/gifs/gameplay.gif" alt="Fruit Ninja Gameplay GIF" width="320"/>
+  <img src="store_assets/gifs/gameplay.gif" alt="Fruit Ninja Gameplay GIF" width="260"/>
 </p>
 
 ## Screenshots
@@ -24,35 +28,30 @@
 
 ## Features
 
-- Three authentic modes: **Classic** (3 lives, instant bomb KO), **Arcade** (60s), and **Zen** (90s)
-- True delta-time parabolic gravity and smooth progressive difficulty ramp
-- Multi-touch blade slicing, particle juice splashes, combo bonuses, and screen shake
-- Persistent high scores per mode and volume slider in Settings
-- Locked 60 FPS edge-to-edge portrait experience with audio-focus ducking
+- Three authentic game modes: **Classic** (3 lives), **Arcade** (60s), and **Zen** (90s)
+- True delta-time parabolic gravity and smooth progressive speed-up
+- Warm glossy bamboo-wood 3D buttons with press-sink animation and volume slider
+- 11 slice/combo/bomb SFX plus looping cozy dojo background music (`v2.1.0`) synced to audio ducking
+- In-game Quit button safely positioned above Android's gesture navigation bar
 
 ## Controls
 
-Swipe across the screen to slice fruit and build combos. Avoid bombs in Classic & Arcade! Bottom navigation gesture area is guarded so exiting never triggers accidental slices.
-
-## Publication Assets
-
-All ready-to-upload store materials live in [`store_assets/`](store_assets/):
-- `banners/itch_cover_630x500.png` — itch.io cover image
-- `banners/playstore_feature_1024x500.png` — Google Play Store feature graphic
-- `banners/github_banner_1280x480.png` — GitHub hero banner
-- `videos/showcase.mp4` — trimmed H.264 gameplay showcase trailer
-- `gifs/gameplay.gif` — optimized animated gameplay preview
-- `screenshots/` — clean live Android device captures
-- `PUBLISHING_COPY.md` — ready-to-paste itch.io & Play Store descriptions and tags
+Swipe across flying fruits to slice and build combos while dodging bombs. Adjust volume in **SETTINGS**.
 
 ## Build from Source
 
-Built automatically with **Buildozer + custom `pygame-ce 2.5.7` recipe + 2-tier GitHub Actions caching** (~2–3 min per cached push).
+Built automatically via GitHub Actions with **Buildozer + custom `pygame-ce 2.5.7` recipe + 2-tier caching** (~2–3 min per cached push).
 
 ```bash
 pip install buildozer
 buildozer -v android debug
 ```
+
+## Version Control & Contributing
+
+- [`VERSIONING.md`](VERSIONING.md) — complete SemVer, branching, commit, secret hygiene, and release rules
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — pull request & local verification workflow
+- [`CHANGELOG.md`](CHANGELOG.md) — release history (`v2.1.0`, `v2.0.0`, `v1.0.0`)
 
 ## More Games & Source
 
