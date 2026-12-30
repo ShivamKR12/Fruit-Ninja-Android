@@ -31,7 +31,14 @@ class Game:
         pygame.mixer.init()
 
         self.logical_w = 540
-        self.logical_h = 1080
+        _info = pygame.display.Info()
+        _pw = _info.current_w if _info.current_w > 0 else 1080
+        _ph = _info.current_h if _info.current_h > 0 else 2340
+        # Match physical portrait aspect ratio so wood dojo background fills 100% edge-to-edge!
+        if _ph > _pw:
+            self.logical_h = max(1080, int(round(self.logical_w * (_ph / float(_pw)))))
+        else:
+            self.logical_h = 1080
         self.display = pygame.display.set_mode(
             (self.logical_w, self.logical_h),
             pygame.SCALED | pygame.FULLSCREEN
@@ -108,15 +115,19 @@ class Game:
             ).convert_alpha()
             self.fruit_sprites[name] = (whole, sliced)
 
-        life_sz = max(28, int(self.screen_width * 0.052))
-        self.white_life_img = pygame.transform.smoothscale(
-            pygame.image.load(resource_path('white_lives.png')).convert_alpha(),
-            (life_sz, life_sz)
-        ).convert_alpha()
-        self.red_life_img = pygame.transform.smoothscale(
-            pygame.image.load(resource_path('red_lives.png')).convert_alpha(),
-            (life_sz, life_sz)
-        ).convert_alpha()
+        life_sz = max(30, int(self.screen_width * 0.056))
+        # Render crisp high-contrast life X markers (bright ivory = remaining, vivid red = lost!)
+        def _make_life_x(color, border):
+            s = pygame.Surface((life_sz, life_sz), pygame.SRCALPHA, 32)
+            p = max(5, life_sz // 6)
+            w = max(5, life_sz // 5)
+            pygame.draw.line(s, border, (p, p), (life_sz - p, life_sz - p), w + 4)
+            pygame.draw.line(s, border, (life_sz - p, p), (p, life_sz - p), w + 4)
+            pygame.draw.line(s, color, (p, p), (life_sz - p, life_sz - p), w)
+            pygame.draw.line(s, color, (life_sz - p, p), (p, life_sz - p), w)
+            return s.convert_alpha()
+        self.white_life_img = _make_life_x((255, 252, 240), (50, 34, 20))
+        self.red_life_img = _make_life_x((255, 62, 54), (72, 12, 12))
         self.life_step = life_sz + 8
 
         # State
@@ -291,18 +302,27 @@ class Game:
         self.display.blit(text_surface, text_rect)
 
     def draw_lives(self):
-        start_x = self.screen_width - (self.life_step * 3) - 20
-        y_pos = int(self.screen_height * 0.028)
+        start_x = self.screen_width - (self.life_step * 3) - 22
+        y_pos = int(self.screen_height * 0.024)
+        tray = pygame.Rect(start_x - 8, y_pos - 6, self.life_step * 3 + 12, self.white_life_img.get_height() + 12)
+        pygame.draw.rect(self.display, (24, 14, 8, 165), tray, 0, 10)
+        pygame.draw.rect(self.display, (220, 184, 110), tray, 2, 10)
 
-        for i in range(max(0, self.player_lives)):
-            self.display.blit(self.white_life_img, (start_x + self.life_step * i, y_pos))
-        for i in range(max(0, 3 - self.player_lives)):
-            x_pos = start_x + self.life_step * (2 - i)
-            self.display.blit(self.red_life_img, (x_pos, y_pos))
+        for i in range(3):
+            x_pos = start_x + self.life_step * i
+            if i < self.player_lives:
+                self.display.blit(self.white_life_img, (x_pos, y_pos))
+            else:
+                self.display.blit(self.red_life_img, (x_pos, y_pos))
 
     def start_game(self, mode):
         self.snd_click.play()
         self.snd_start.play()
+        if getattr(self, 'snd_bgm', None) is not None and self.snd_bgm.get_num_channels() == 0:
+            try:
+                self.snd_bgm.play(-1)
+            except Exception:
+                pass
         self.game_mode = mode
         self.in_menu = False
         self.reset_game()
@@ -343,6 +363,11 @@ class Game:
         waiting = True
         self.in_mode_select = False
         self.in_settings = False
+        if getattr(self, 'snd_bgm', None) is not None and self.snd_bgm.get_num_channels() == 0:
+            try:
+                self.snd_bgm.play(-1)
+            except Exception:
+                pass
 
         while waiting and self.running:
             res = self.lifecycle.wait_if_paused(self.display, self.clock, redraw_fn=self._draw_menu_frame)
