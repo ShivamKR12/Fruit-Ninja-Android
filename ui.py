@@ -157,10 +157,10 @@ class ComboText:
         self.x = x
         self.y = y
         self.count = count
-        chosen_color = random.choice(COMBO_COLORS)
+        self.chosen_color = random.choice(COMBO_COLORS)
         text_str = f"COMBO x{count}! (+{count})"
-        self.surface = font_obj.render(text_str, True, chosen_color).convert_alpha()
-        self.shadow_surface = font_obj.render(text_str, True, (0, 0, 0)).convert_alpha()
+        self.surface = font_obj.render(text_str, True, self.chosen_color).convert_alpha()
+        self.shadow_surface = font_obj.render(text_str, True, (74, 42, 20)).convert_alpha()
         self.life = 30
         self.max_life = 30
 

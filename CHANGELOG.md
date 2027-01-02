@@ -1,5 +1,9 @@
 # Changelog — `Fruit-Ninja-Android`
 
+## [2.3.0] - 2027-01-02
+- Replaced harsh gold accent/combo text & black shadows with warm honey-cream tones harmonizing with the bamboo background.
+- Replaced gold-rimmed social badges with clean red/white itch.io and cream/wood GitHub icons.
+
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/).
 

@@ -175,7 +175,7 @@ class Game:
         self.settings_btn = Button("SETTINGS", int(btn_font * 0.85), w / 2, h * 0.63, btn_w, btn_h, self.font_file)
         self.quit_btn = Button("QUIT", btn_font, w / 2, h * 0.76, btn_w, btn_h, self.font_file)
 
-        # Gold-trimmed dojo itch.io & GitHub medallions below QUIT (above Android gesture bar)
+        # Clean natural wood-cream itch.io & GitHub medallions below QUIT (above Android gesture bar)
         self._social_icons = {}
         self._social_rects = {}
         _icon_sz = max(56, int(w * 0.13))

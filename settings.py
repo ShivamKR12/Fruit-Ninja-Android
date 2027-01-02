@@ -10,7 +10,7 @@ WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 GRAY = (100, 100, 100)
 RED = (240, 50, 50)
-GOLD = (255, 215, 0)
+GOLD = (255, 244, 212)  # Warm honey-cream accent harmonizing with natural bamboo wood (no harsh gold!)
 
 FRUIT_COLORS = {
     'melon': (46, 204, 113),
@@ -23,13 +23,13 @@ FRUIT_COLORS = {
 FRUIT_NAMES = ['melon', 'orange', 'pomegranate', 'guava', 'bomb']
 
 COMBO_COLORS = [
-    (255, 215, 0),    # Gold / Bright Yellow
+    (255, 246, 220),  # Warm Cream
     (0, 210, 255),    # Sky Blue / Cyan
-    (255, 60, 60),    # Bright Red
-    (50, 230, 90),    # Neon Lime Green
-    (255, 80, 200),   # Arcade Magenta / Pink
-    (255, 140, 0),    # Punchy Orange
-    (180, 100, 255),  # Electric Purple
+    (255, 92, 82),    # Warm Coral Red
+    (82, 224, 118),   # Fresh Lime Green
+    (255, 118, 198),  # Bright Berry Pink
+    (255, 158, 56),   # Tangerine Orange
+    (186, 134, 255),  # Soft Grape
 ]
 
 
